@@ -1,0 +1,60 @@
+const assert = require('node:assert/strict');
+const {defaults, prepare, matches, compile, readTopic} = require('./linux-do-topic-filter.user.js');
+let checked = 0;
+function test(config, topic, expected) {
+  const c = {...defaults, ...config};
+  assert.equal(matches({title:'Claude 教程',tags:['人工智能','开源'],level:2,replies:10,...topic},c,prepare(c)), expected);
+  checked++;
+}
+test({}, {}, true);
+test({titleIn:'Gemini\nclaude'}, {}, true);
+test({titleIn:'Gemini'}, {}, false);
+test({titleIn:'Claude',titleOut:'教程'}, {}, false);
+test({tagIn:'^开源$'}, {}, true);
+test({tagIn:'人工智能'}, {tags:[]}, false);
+test({tagOut:'开源\n抽奖'}, {}, false);
+test({tagOut:'^人工智能开源$'}, {}, true);
+for (const level of [0,1,2,3]) for (const threshold of [0,1,2,3]) test({level:String(threshold)}, {level}, threshold === 0 || level >= threshold);
+test({min:'10',max:'10'}, {}, true);
+test({min:'11'}, {}, false);
+test({max:'9'}, {}, false);
+test({min:'0',max:'0'}, {replies:0}, true);
+test({max:'10'}, {replies:null}, false);
+test({level:'1'}, {level:null}, false);
+test({enabled:false,titleOut:'.*',min:'100',level:'3'}, {}, true);
+const c = {...defaults,titleIn:'/Claude/g'}; const r = prepare(c);
+for(let i=0;i<3;i++) assert(matches({title:'Claude',tags:[],level:0,replies:0},c,r));
+assert.throws(()=>compile('[','标题包含'), /第 1 行/);
+assert.throws(()=>prepare({...defaults,min:'2',max:'1'}));
+assert.throws(()=>prepare({...defaults,min:'-1'}));
+assert.throws(()=>prepare({...defaults,min:'1.5'}));
+function fakeRow(label, visible, category='开发调优, Lv3', restricted=true) {
+  const cat = {textContent:category,getAttribute:()=>'/c/develop/develop-lv3/1', matches:()=>restricted,querySelector:()=>null};
+  return {className:'topic-list-item',querySelector:s=>s.startsWith('a.')?{textContent:'测试'}:{getAttribute:()=>label,textContent:visible},querySelectorAll:s=>s.includes('badge-category')?[cat]:[]};
+}
+assert.equal(readTopic(fakeRow('5,981 条回复，跳转到第一个帖子','6.0k')).replies,5981);
+assert.equal(readTopic(fakeRow('0 条回复，跳转到第一个帖子','0')).replies,0);
+assert.equal(readTopic(fakeRow('','1.2k')).replies,null);
+assert.equal(readTopic(fakeRow('10 replies','10')).level,3);
+console.log(`${checked} filtering cases plus regex, validation and DOM parsing checks passed`);
+
+const api = require('./linux-do-topic-filter.user.js');
+test({authorIn:'^alice$'}, {author:'Alice'}, true);
+test({authorIn:'^alice$'}, {author:'Bob'}, false);
+test({authorIn:'alice',authorOut:'^alice$'}, {author:'alice'}, false);
+test({authorOut:'alice'}, {author:null}, true);
+test({authorIn:'alice'}, {author:null}, false);
+const replyConfig = {...defaults, replyIn:'^alice$\n^bob$', replyOut:'bob', titleOut:'.*', authorOut:'.*'};
+const replyRules = prepare(replyConfig);
+assert.equal(api.matchesReply({username:'Alice'},replyConfig,replyRules),true);
+assert.equal(api.matchesReply({username:'bob'},replyConfig,replyRules),false);
+assert.equal(api.matchesReply({username:null},replyConfig,replyRules),false);
+assert.equal(api.matchesReply({username:'bob'},{...replyConfig,enabled:false},replyRules),true);
+const poster = (name,title) => ({getAttribute:key=>key==='data-user-card'?name:null,querySelector:()=>({getAttribute:()=>title})});
+assert.equal(api.readAuthor({querySelectorAll:()=>[poster('latest','最近的发帖人'),poster('original','原始发帖人、最新发帖人')]}),'original');
+assert.equal(api.readAuthor({querySelectorAll:()=>[poster('latest','最近的发帖人')]}),null);
+const replyRow = n => ({getAttribute:()=>String(n),querySelector:()=>({getAttribute:()=> 'alice'})});
+assert.equal(api.readReply(replyRow(1)),null);
+assert.equal(api.readReply(replyRow(0)),null);
+assert.deepEqual(api.readReply(replyRow(2)),{number:2,username:'alice'});
+console.log('14 author/reply checks passed, including original-poster selection and first-post preservation');

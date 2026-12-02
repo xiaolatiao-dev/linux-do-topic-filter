@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LINUX DO 话题过滤器
 // @namespace    local.linux-do.topic-filter
-// @version      1.4.3
+// @version      1.4.4
 // @description  话题过滤：标题/标签/发帖人包含与排除正则、权限等级、回复数、首帖与累计点赞数范围；内容过滤：首帖和跟帖的正文正则、字符数与点赞数范围，以及跟帖回复者正则。支持完全隐藏或马赛克点击展示、动态加载与配置保存，不主动增加 HTTP 请求。
 // @author       xiaolatiao-dev
 // @homepageURL  https://github.com/xiaolatiao-dev/linux-do-topic-filter
@@ -249,7 +249,7 @@
     [data-ldtf-state="mosaic"]{cursor:pointer}
     [data-ldtf-state="mosaic"] > td{position:relative}
     [data-ldtf-state="mosaic"] > td > :not(.ldtf-reveal){filter:blur(7px);pointer-events:none;user-select:none}
-    .topic-post[data-ldtf-state="mosaic"]{position:relative}
+    [data-post-number][data-ldtf-state="mosaic"]{position:relative}
     .topic-post[data-ldtf-state="mosaic"] > :not(.ldtf-reveal){filter:blur(7px);pointer-events:none;user-select:none}
     .ldtf-reveal{--ldtf-base:var(--secondary,Canvas);--ldtf-ink:var(--primary,CanvasText);
       position:absolute;inset:0;z-index:2;width:100%;height:100%;border:0;padding:0;
@@ -591,7 +591,7 @@
   });
   if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('设置话题过滤器', open);
   const revealed = new Set();
-  const rowKey = row => row.matches('.topic-post')
+  const rowKey = row => row.hasAttribute('data-post-number')
     ? `post:${row.querySelector('article[data-post-id]')?.getAttribute('data-post-id') || `${location.pathname}:${row.getAttribute('data-post-number')}`}`
     : `topic:${row.getAttribute('data-topic-id') || row.querySelector('a.raw-topic-link, a.title')?.getAttribute('href')}`;
   document.addEventListener('click', event => {
@@ -619,9 +619,18 @@
     let total = 0, hidden = 0;
     let replyTotal = 0, replyHidden = 0;
     let waiting = 0;
+    // Discourse cloaks offscreen posts by replacing their class and removing article.
+    // Include stale state nodes: they no longer match .topic-post and must be cleaned.
+    for (const row of document.querySelectorAll('[data-ldtf-state]')) {
+      if (!row.matches('.topic-list-item') && !(row.matches('.topic-post') && row.querySelector('article[data-post-id] .cooked'))) {
+        row.removeAttribute('data-ldtf-state');
+        row.querySelectorAll(':scope > .ldtf-reveal').forEach(button => button.remove());
+      }
+    }
     const activeRange = (min, max) => config.enabled && (rules[min] !== null || rules[max] !== null);
     for (const row of document.querySelectorAll('.topic-list-item, .topic-post')) {
       const isReply = row.matches('.topic-post');
+      if (isReply && !row.querySelector('article[data-post-id] .cooked')) continue;
       const topic = isReply ? readPost(row, likeCache) : readTopic(row);
       if (topic && !isReply) Object.assign(topic, likeCache.topics.get(row.getAttribute('data-topic-id')) || {});
       if (topic && (isReply
@@ -649,10 +658,10 @@
         (isReply ? row : row.querySelector('td.main-link') || row.querySelector('td'))?.append(reveal);
       } else if (!mosaic && button) button.remove();
     }
-    const contentPage = replyTotal > 0;
+    const contentPage = !!document.querySelector('.topic-post, .post-stream--cloaked[data-post-number]');
     const passed = contentPage ? replyTotal - replyHidden : total - hidden;
     const countTotal = contentPage ? replyTotal : total;
-    const suffix = contentPage ? ' 条帖子符合条件' : ' 个话题符合条件';
+    const suffix = contentPage ? ' 条当前已渲染帖子符合条件' : ' 个已加载话题符合条件';
     const summary = `${passed} / ${countTotal}${suffix}`;
     if (status.textContent !== summary) {
       const count = document.createElement('strong');
@@ -660,7 +669,7 @@
       status.replaceChildren(count, suffix);
     }
     status.title = `${config.enabled ? '过滤中' : '已暂停'} · 话题 ${hidden}/${total} · 帖子 ${replyHidden}/${replyTotal}（已过滤/已加载）`;
-    const label = `话题过滤${config.enabled ? ` · ${hidden + replyHidden}/${total + replyTotal}` : ' · 暂停'}`;
+    const label = `${contentPage ? '内容过滤' : '话题过滤'}${config.enabled ? ` · 命中 ${contentPage ? replyHidden : hidden} / ${contentPage ? '已渲染' : '已加载'} ${countTotal}` : ' · 暂停'}`;
     if (toggle.textContent !== label) toggle.textContent = label;
     const dataStatus = root.querySelector('#data-status');
     const dataMessage = waiting ? `${waiting} 条记录缺少点赞数据，暂不按缺失项过滤；切换列表或刷新页面可重新获取。` : '';

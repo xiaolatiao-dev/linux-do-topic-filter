@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LINUX DO 话题过滤器
 // @namespace    local.linux-do.topic-filter
-// @version      1.4.4
+// @version      1.4.5
 // @description  话题过滤：标题/标签/发帖人包含与排除正则、权限等级、回复数、首帖与累计点赞数范围；内容过滤：首帖和跟帖的正文正则、字符数与点赞数范围，以及跟帖回复者正则。支持完全隐藏或马赛克点击展示、动态加载与配置保存，不主动增加 HTTP 请求。
 // @author       xiaolatiao-dev
 // @homepageURL  https://github.com/xiaolatiao-dev/linux-do-topic-filter
@@ -249,7 +249,8 @@
     [data-ldtf-state="mosaic"]{cursor:pointer}
     [data-ldtf-state="mosaic"] > td{position:relative}
     [data-ldtf-state="mosaic"] > td > :not(.ldtf-reveal){filter:blur(7px);pointer-events:none;user-select:none}
-    [data-post-number][data-ldtf-state="mosaic"]{position:relative}
+    [data-post-number][data-ldtf-state="mosaic"],li[data-ldtf-state="mosaic"]{position:relative}
+    li[data-ldtf-state="mosaic"] > :not(.ldtf-reveal){filter:blur(7px);pointer-events:none;user-select:none}
     .topic-post[data-ldtf-state="mosaic"] > :not(.ldtf-reveal){filter:blur(7px);pointer-events:none;user-select:none}
     .ldtf-reveal{--ldtf-base:var(--secondary,Canvas);--ldtf-ink:var(--primary,CanvasText);
       position:absolute;inset:0;z-index:2;width:100%;height:100%;border:0;padding:0;
@@ -288,7 +289,23 @@
       button{height:32px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--panel)}
       :is(button,input,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       button:disabled,input:disabled,select:disabled{cursor:default}
-      #toggle{position:fixed;right:20px;bottom:22px;z-index:10000;background:var(--accent);color:var(--on-accent);border:0;box-shadow:0 3px 16px #0003}
+      #toggle{position:fixed;right:20px;bottom:22px;z-index:10000;
+        --capsule-bg:var(--tf-bg,var(--secondary,light-dark(#fff,#1b1e24)));
+        display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;
+        max-width:calc(100vw - 24px);white-space:nowrap;font-size:12px;font-weight:600;
+        color:var(--tf-muted,var(--primary-medium,var(--primary-high,light-dark(#6b7280,#9aa0a8))));
+        background:color-mix(in srgb,var(--capsule-bg) 84%,transparent);backdrop-filter:blur(8px);
+        border:1px solid var(--tf-border,var(--primary-low-mid,var(--primary-low,light-dark(#dfe3e8,#343a42))));
+        box-shadow:0 1px 4px rgba(0,0,0,.08);transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease}
+      #toggle svg{flex:none}
+      #toggle span{overflow:hidden;text-overflow:ellipsis}
+      #toggle .full,#toggle:is(:hover,:focus-visible) .short{display:none}
+      #toggle:is(:hover,:focus-visible) .full{display:block}
+      #toggle:is(:hover,:focus-visible){background:color-mix(in srgb,var(--capsule-bg) 94%,transparent);
+        color:var(--tf-text,var(--primary,light-dark(#1a1d21,#e8eaed)));
+        border-color:var(--tf-border-strong,var(--primary-medium,light-dark(#c3c9d1,#4a515b)))}
+      #toggle:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+      @media(prefers-reduced-motion:reduce){#toggle{transition:none}}
       dialog{color:var(--ink);background:var(--panel);width:min(680px,calc(100vw - 32px));max-height:min(720px,85vh);border:1px solid var(--line);border-radius:14px;padding:0;box-shadow:0 16px 70px #0005;overflow:hidden}
       dialog::backdrop{background:#0006}form{display:flex;flex-direction:column;max-height:calc(min(720px,85vh) - 2px)}
       header{flex:none;padding:16px 16px 8px}.heading-row{display:flex;align-items:center;gap:12px}
@@ -427,7 +444,10 @@
       dialog details.note{margin-top:8px}
       @media(max-width:560px){dialog .numeric-row{grid-template-columns:1fr}dialog .range input{flex:1;width:76px}dialog .section-summary{max-width:40%}dialog .section-name{font-size:13px}dialog .display-row{flex-wrap:wrap}dialog .display-row select{max-width:100%}dialog .actions{flex-wrap:wrap}dialog .footer-row{gap:8px}}
     </style>
-    <button id="toggle" type="button">话题过滤</button>
+    <button id="toggle" type="button">
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1 2h14L9.5 8.5V13l-3 1V8.5Z"/></svg>
+      <span class="short" aria-hidden="true"></span><span class="full" aria-hidden="true"></span>
+    </button>
     <dialog aria-labelledby="heading">
       <form>
         <header><div class="heading-row"><h2 id="heading">话题过滤</h2><label class="switch"><input name="enabled" type="checkbox" role="switch">启用过滤</label><button id="close" type="button" aria-label="关闭">✕</button></div>
@@ -591,7 +611,10 @@
   });
   if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('设置话题过滤器', open);
   const revealed = new Set();
-  const rowKey = row => row.hasAttribute('data-post-number')
+  const summaryRow = '.replies-and-topics-section :is(.topics-section,.replies-section) li:has(> a[href*="/t/"])';
+  const rowKey = row => row.matches(summaryRow)
+    ? `summary:${location.pathname}:${row.closest('.replies-section') ? 'reply' : 'topic'}:${row.querySelector(':scope > a[href*="/t/"]').pathname}`
+    : row.hasAttribute('data-post-number')
     ? `post:${row.querySelector('article[data-post-id]')?.getAttribute('data-post-id') || `${location.pathname}:${row.getAttribute('data-post-number')}`}`
     : `topic:${row.getAttribute('data-topic-id') || row.querySelector('a.raw-topic-link, a.title')?.getAttribute('href')}`;
   document.addEventListener('click', event => {
@@ -619,24 +642,39 @@
     let total = 0, hidden = 0;
     let replyTotal = 0, replyHidden = 0;
     let waiting = 0;
+    const profile = location.pathname.match(/^\/u\/([^/]+)\/(?:summary\/?)?$/i);
+    const summaryUser = profile && decodeURIComponent(profile[1]);
     // Discourse cloaks offscreen posts by replacing their class and removing article.
     // Include stale state nodes: they no longer match .topic-post and must be cleaned.
     for (const row of document.querySelectorAll('[data-ldtf-state]')) {
-      if (!row.matches('.topic-list-item') && !(row.matches('.topic-post') && row.querySelector('article[data-post-id] .cooked'))) {
+      if (!(summaryUser && row.matches(summaryRow)) && !row.matches('.topic-list-item') && !(row.matches('.topic-post') && row.querySelector('article[data-post-id] .cooked'))) {
         row.removeAttribute('data-ldtf-state');
         row.querySelectorAll(':scope > .ldtf-reveal').forEach(button => button.remove());
       }
     }
     const activeRange = (min, max) => config.enabled && (rules[min] !== null || rules[max] !== null);
-    for (const row of document.querySelectorAll('.topic-list-item, .topic-post')) {
+    const rows = '.topic-list-item, .topic-post' + (summaryUser ? ', ' + summaryRow : '');
+    for (const row of document.querySelectorAll(rows)) {
+      const summaryItem = summaryUser && row.matches(summaryRow);
       const isReply = row.matches('.topic-post');
       if (isReply && !row.querySelector('article[data-post-id] .cooked')) continue;
-      const topic = isReply ? readPost(row, likeCache) : readTopic(row);
+      const topic = summaryItem ? { title: row.querySelector(':scope > a[href*="/t/"]').textContent.trim() }
+        : isReply ? readPost(row, likeCache) : readTopic(row);
       if (topic && !isReply) Object.assign(topic, likeCache.topics.get(row.getAttribute('data-topic-id')) || {});
-      if (topic && (isReply
+      if (topic && !summaryItem && (isReply
         ? activeRange('postLikesMin', 'postLikesMax') && topic.likes == null
         : (activeRange('opLikesMin', 'opLikesMax') && topic.opLikes == null) || (activeRange('totalLikesMin', 'totalLikesMax') && topic.totalLikes == null))) waiting++;
-      const filtered = !!topic && !(isReply ? matchesPost(topic, config, rules) : matches(topic, config, rules));
+      let filtered = !summaryItem && !!topic && !(isReply ? matchesPost(topic, config, rules) : matches(topic, config, rules));
+      if (summaryItem && config.enabled) {
+        // Summary links expose a title and likes, but no body, tags, level or reply count.
+        const reply = !!row.closest('.replies-section');
+        const count = row.querySelector('.like-count')?.textContent.trim().replace(/[,，]/g, '') || '';
+        const likes = /^\d+$/.test(count) ? Number(count) : null;
+        filtered = !matchesUser(topic.title, rules.titleIn, rules.titleOut) ||
+          !(reply ? matchesUser(summaryUser, rules.replyIn, rules.replyOut) : matchesUser(summaryUser, rules.authorIn, rules.authorOut)) ||
+          (likes !== null && !(reply ? inRange(likes, rules.postLikesMin, rules.postLikesMax)
+            : inRange(likes, rules.totalLikesMin, rules.totalLikesMax)));
+      }
       const hide = filtered && config.displayMode !== 'mosaic';
       const mosaic = filtered && config.displayMode === 'mosaic' && !revealed.has(rowKey(row));
       if (topic) {
@@ -655,13 +693,13 @@
         reveal.type = 'button';
         reveal.className = 'ldtf-reveal';
         reveal.innerHTML = '<span class="ldtf-reveal-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span class="ldtf-reveal-muted">已过滤 ·</span><span class="ldtf-reveal-action">点击展示</span></span>';
-        (isReply ? row : row.querySelector('td.main-link') || row.querySelector('td'))?.append(reveal);
+        (isReply || summaryItem ? row : row.querySelector('td.main-link') || row.querySelector('td'))?.append(reveal);
       } else if (!mosaic && button) button.remove();
     }
     const contentPage = !!document.querySelector('.topic-post, .post-stream--cloaked[data-post-number]');
     const passed = contentPage ? replyTotal - replyHidden : total - hidden;
     const countTotal = contentPage ? replyTotal : total;
-    const suffix = contentPage ? ' 条当前已渲染帖子符合条件' : ' 个已加载话题符合条件';
+    const suffix = summaryUser ? ' 条摘要记录符合条件' : contentPage ? ' 条当前已渲染帖子符合条件' : ' 个已加载话题符合条件';
     const summary = `${passed} / ${countTotal}${suffix}`;
     if (status.textContent !== summary) {
       const count = document.createElement('strong');
@@ -669,8 +707,13 @@
       status.replaceChildren(count, suffix);
     }
     status.title = `${config.enabled ? '过滤中' : '已暂停'} · 话题 ${hidden}/${total} · 帖子 ${replyHidden}/${replyTotal}（已过滤/已加载）`;
-    const label = `${contentPage ? '内容过滤' : '话题过滤'}${config.enabled ? ` · 命中 ${contentPage ? replyHidden : hidden} / ${contentPage ? '已渲染' : '已加载'} ${countTotal}` : ' · 暂停'}`;
-    if (toggle.textContent !== label) toggle.textContent = label;
+    const label = `${summaryUser ? '摘要过滤' : contentPage ? '内容过滤' : '话题过滤'}${config.enabled ? ` · 命中 ${contentPage ? replyHidden : hidden} / ${contentPage ? '已渲染' : '已加载'} ${countTotal}` : ' · 暂停'}`;
+    if (toggle.title !== label) {
+      toggle.title = label;
+      toggle.setAttribute('aria-label', label);
+      toggle.querySelector('.short').textContent = config.enabled ? `${contentPage ? replyHidden : hidden}/${countTotal}` : '暂停';
+      toggle.querySelector('.full').textContent = label;
+    }
     const dataStatus = root.querySelector('#data-status');
     const dataMessage = waiting ? `${waiting} 条记录缺少点赞数据，暂不按缺失项过滤；切换列表或刷新页面可重新获取。` : '';
     if (dataStatus.textContent !== dataMessage) dataStatus.textContent = dataMessage;
@@ -681,13 +724,16 @@
   }
   dataChanged = scheduleApply;
   const observer = new MutationObserver(records => {
+    if (!host.isConnected && document.body && !document.getElementById('ldtf-host')) {
+      document.body.append(host);
+    }
     // Our state attribute is not observed. Ignore our own overlay insertions/removals.
     if (records.every(record => record.type === 'childList' &&
       [...record.addedNodes, ...record.removedNodes].every(node =>
         node.nodeType === 1 && node.classList.contains('ldtf-reveal')))) return;
     scheduleApply();
   });
-  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
+  observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['class', 'aria-label', 'data-tag-name', 'href', 'data-user-card', 'data-topic-id', 'data-post-number', 'data-post-id', 'title'] });
   apply();
   }

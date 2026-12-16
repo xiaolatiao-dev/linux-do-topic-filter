@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LINUX DO 话题过滤器
 // @namespace    local.linux-do.topic-filter
-// @version      1.4.5
+// @version      1.4.6
 // @description  话题过滤：标题/标签/发帖人包含与排除正则、权限等级、回复数、首帖与累计点赞数范围；内容过滤：首帖和跟帖的正文正则、字符数与点赞数范围，以及跟帖回复者正则。支持完全隐藏或马赛克点击展示、动态加载与配置保存，不主动增加 HTTP 请求。
 // @author       xiaolatiao-dev
 // @homepageURL  https://github.com/xiaolatiao-dev/linux-do-topic-filter
@@ -245,6 +245,8 @@
   }
   const style = document.createElement('style');
   style.textContent = `
+    body:has(#reply-control:is(.open,.draft,.fullscreen)) #ldtf-host::part(indicator){
+      opacity:0;visibility:hidden;pointer-events:none;interactivity:inert}
     [data-ldtf-state="hidden"]{display:none!important}
     [data-ldtf-state="mosaic"]{cursor:pointer}
     [data-ldtf-state="mosaic"] > td{position:relative}
@@ -296,7 +298,8 @@
         color:var(--tf-muted,var(--primary-medium,var(--primary-high,light-dark(#6b7280,#9aa0a8))));
         background:color-mix(in srgb,var(--capsule-bg) 84%,transparent);backdrop-filter:blur(8px);
         border:1px solid var(--tf-border,var(--primary-low-mid,var(--primary-low,light-dark(#dfe3e8,#343a42))));
-        box-shadow:0 1px 4px rgba(0,0,0,.08);transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease}
+        box-shadow:0 1px 4px rgba(0,0,0,.08);transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease,
+          opacity 130ms ease,visibility 130ms ease}
       #toggle svg{flex:none}
       #toggle span{overflow:hidden;text-overflow:ellipsis}
       #toggle .full,#toggle:is(:hover,:focus-visible) .short{display:none}
@@ -444,7 +447,7 @@
       dialog details.note{margin-top:8px}
       @media(max-width:560px){dialog .numeric-row{grid-template-columns:1fr}dialog .range input{flex:1;width:76px}dialog .section-summary{max-width:40%}dialog .section-name{font-size:13px}dialog .display-row{flex-wrap:wrap}dialog .display-row select{max-width:100%}dialog .actions{flex-wrap:wrap}dialog .footer-row{gap:8px}}
     </style>
-    <button id="toggle" type="button">
+    <button id="toggle" part="indicator" type="button">
       <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1 2h14L9.5 8.5V13l-3 1V8.5Z"/></svg>
       <span class="short" aria-hidden="true"></span><span class="full" aria-hidden="true"></span>
     </button>
